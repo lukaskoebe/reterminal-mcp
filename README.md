@@ -1,0 +1,22 @@
+# reterminal-mcp
+
+An MCP server for Seeed reTerminal E series ePaper displays (made for the E1002), through the
+SenseCraft HMI API. One file, no dependencies, Node 20 or newer.
+
+Seeed doesn't document this API. The calls follow Seeed's own
+[reterminal_skill](https://github.com/Seeed-Solution/reterminal_skill) and the SenseCraft HMI web
+app, and may change without notice. Not affiliated with Seeed.
+
+| Variable | |
+|---|---|
+| `HMI_API_KEY` | required; the API key from the account settings of SenseCraft HMI |
+| `HMI_DEVICE_ID` | default display, when the account has several |
+| `HMI_WIDTH`, `HMI_HEIGHT` | size of the display, 800 and 480 by default |
+
+Tools: `list_devices`, `get_device_status`, `list_playlists`, `list_playlist_pages`, `list_pages`,
+`get_pushed_data`, `push_data`, `show_image`, `send_playlist`, `set_refresh_interval`,
+`delete_page`, `delete_playlist`.
+
+    docker run -i --rm -e HMI_API_KEY ghcr.io/lukaskoebe/reterminal-mcp:v0.1.0
+
+Tests: `node --test test/*.test.mjs`
