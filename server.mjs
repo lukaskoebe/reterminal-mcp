@@ -6,7 +6,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_IMAGE = 10 * 1024 * 1024;
 const TIMEOUT = 60_000;
@@ -16,6 +16,9 @@ const base = (process.env.HMI_API_BASE || 'https://sensecraft-hmi-api.seeed.cc')
 const defaultDevice = (process.env.HMI_DEVICE_ID || '').trim();
 const width = Number(process.env.HMI_WIDTH || 800);
 const height = Number(process.env.HMI_HEIGHT || 480);
+// How SenseCraft maps an image to the display's inks: 0 is black and white, 3 the six colours of
+// the E1002 and E1004, 4 the E1001's four greys, 5 the E1003's sixteen.
+const dither = Number(process.env.HMI_DITHER || 3);
 
 async function api(method, endpoint, body) {
   if (!key) throw new Error('HMI_API_KEY is not set. Copy it from the account settings of SenseCraft HMI.');
@@ -117,14 +120,16 @@ async function showImage({ file, name, page_id, playlist_id, device_id }) {
   if (!url) throw new Error('The upload answered no URL');
   const done = { device_id: d.id, playlist_id, page_id, image_url: url };
   const title = name || path.basename(file);
+  const page = { type: 'img', name: title, data: url, dither, thumbnail: url, resolution: `${width}x${height}` };
   try {
     if (page_id !== undefined) {
-      await api('PUT', '/api/v2/user/page', { id: page_id, name: title, data: url, thumbnail: url });
+      const r = await api('PUT', '/api/v2/user/page', { id: page_id, ...page });
+      done.page_id = pick(r, 'id') ?? page_id;
     } else {
       const pl = await api('POST', '/api/v2/user/playlist', { name: title, mac_address: d.mac_address });
       done.playlist_id = pick(pl, 'id', 'playlist_id');
       const pg = await api('POST', '/api/v2/user/page', {
-        pages: [{ type: 'img', name: title, data: url, dither: 0, thumbnail: url }],
+        pages: [page],
         mac_address: d.mac_address,
       });
       done.page_id = pick(pg, 'ids.0', 'id', 'page_id');

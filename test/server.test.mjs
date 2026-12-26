@@ -76,6 +76,8 @@ test('show_image makes a playlist and sends it', async () => {
   const r = await call('show_image', { file: f, name: 'Home' });
   assert.equal(r.isError, undefined, r.content[0].text);
   assert.deepEqual([r.structuredContent.playlist_id, r.structuredContent.page_id], [11, 22]);
+  const [page] = seen.find((s) => s.k === 'POST /api/v2/user/page').body.pages;
+  assert.deepEqual([page.type, page.dither, page.resolution], ['img', 3, '800x480']);
   assert.deepEqual(seen.at(-1), { k: 'POST /api/v2/user/device/down_link', key: 'sk_test', body: { mac_address: 'aa:bb', type: 1, playlist_id: 11 } });
 });
 
@@ -83,6 +85,8 @@ test('show_image replaces a page without new ones', async () => {
   seen.length = 0;
   const r = await call('show_image', { file: path.join(dir, 'a.png'), page_id: 22, playlist_id: 11 });
   assert.equal(r.isError, undefined);
+  const put = seen.find((s) => s.k.startsWith('PUT')).body;
+  assert.deepEqual([put.id, put.type, put.dither, put.data], [22, 'img', 3, 'https://img.example/1.png']);
   assert.deepEqual(seen.map((s) => s.k), ['GET /api/v2/user/device/list', 'POST /api/v1/oss/file/upload', 'PUT /api/v2/user/page', 'POST /api/v2/user/device/down_link']);
 });
 
