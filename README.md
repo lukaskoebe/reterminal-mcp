@@ -18,6 +18,9 @@ Tools: `list_devices`, `get_device_status`, `list_playlists`, `list_playlist_pag
 `get_pushed_data`, `push_data`, `show_image`, `send_playlist`, `set_refresh_interval`,
 `delete_page`, `delete_playlist`.
 
+`show_image` makes a playlist with one page. With only `playlist_id` it adds a further page to that
+playlist; with `page_id` and `playlist_id` it replaces a page.
+
     docker run -i --rm -e HMI_API_KEY ghcr.io/lukaskoebe/reterminal-mcp:latest
 
 Tests: `node --test test/*.test.mjs`

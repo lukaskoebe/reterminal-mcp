@@ -6,7 +6,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_IMAGE = 10 * 1024 * 1024;
 const TIMEOUT = 60_000;
@@ -108,9 +108,31 @@ async function readImage(file) {
   }
 }
 
+// The pages a playlist shows, by the ID of the page each was made from, in their order. The playlist
+// holds a snapshot of every page, with an ID of its own.
+async function playlistPages(playlist_id) {
+  const r = await api('GET', `/api/v2/user/playlist/pages?${query({ playlist_id })}`);
+  return (r?.pages || []).map((p, i) => ({ id: p.source_page_id ?? p.id, sort: p.sort ?? i }));
+}
+
+const upsert = (playlist_id, pages) => api('POST', '/api/v2/user/playlist/upsert_pages', { playlist_id, pages });
+
+// attach puts one page into a playlist, or takes its snapshot anew, and keeps the others. Whether
+// upsert_pages adds to the list or replaces it isn't documented: if others are gone afterwards, the
+// whole list is sent again.
+async function attach(playlist_id, page_id) {
+  const before = await playlistPages(playlist_id);
+  const old = before.find((p) => String(p.id) === String(page_id));
+  const page = { id: page_id, sort: old?.sort ?? Math.max(-1, ...before.map((p) => p.sort)) + 1 };
+  const others = before.filter((p) => p !== old);
+  await upsert(playlist_id, [page]);
+  const after = new Set((await playlistPages(playlist_id)).map((p) => String(p.id)));
+  if (others.some((p) => !after.has(String(p.id)))) await upsert(playlist_id, [...others, page].sort((a, b) => a.sort - b.sort));
+}
+
 async function showImage({ file, name, page_id, playlist_id, device_id }) {
-  if ((page_id === undefined) !== (playlist_id === undefined))
-    throw new Error('Give page_id and playlist_id together, from an earlier show_image, or neither.');
+  if (page_id !== undefined && playlist_id === undefined)
+    throw new Error('Give playlist_id with page_id, both from an earlier show_image.');
   const { data, info } = await readImage(file);
   const d = await device(device_id);
   const form = new FormData();
@@ -126,19 +148,20 @@ async function showImage({ file, name, page_id, playlist_id, device_id }) {
       const r = await api('PUT', '/api/v2/user/page', { id: page_id, ...page });
       done.page_id = pick(r, 'id') ?? page_id;
     } else {
-      const pl = await api('POST', '/api/v2/user/playlist', { name: title, mac_address: d.mac_address });
-      done.playlist_id = pick(pl, 'id', 'playlist_id');
+      if (playlist_id === undefined) {
+        const pl = await api('POST', '/api/v2/user/playlist', { name: title, mac_address: d.mac_address });
+        done.playlist_id = pick(pl, 'id', 'playlist_id');
+        if (done.playlist_id === undefined) throw new Error('The API answered no playlist ID');
+      }
       const pg = await api('POST', '/api/v2/user/page', {
         pages: [page],
         mac_address: d.mac_address,
       });
       done.page_id = pick(pg, 'ids.0', 'id', 'page_id');
-      if (done.playlist_id === undefined || done.page_id === undefined) throw new Error('The API answered no playlist or page ID');
-      await api('POST', '/api/v2/user/playlist/upsert_pages', {
-        playlist_id: done.playlist_id,
-        pages: [{ id: done.page_id, sort: 0 }],
-      });
+      if (done.page_id === undefined) throw new Error('The API answered no page ID');
     }
+    // A playlist keeps its own snapshot of a page, so a changed page has to be attached again.
+    await attach(done.playlist_id, done.page_id);
     await api('POST', '/api/v2/user/device/down_link', { mac_address: d.mac_address, type: 1, playlist_id: done.playlist_id });
   } catch (e) {
     throw new Error(`${e.message}. Done so far: ${JSON.stringify(done)}`);
@@ -205,11 +228,11 @@ const tools = [
       file: { type: 'string', minLength: 1, description: 'Path of the image on the machine of this MCP server' },
       name: { type: 'string', description: 'Name of the page and playlist' },
       page_id: int('Page to replace, from an earlier show_image; needs playlist_id'),
-      playlist_id: int('Playlist that has page_id'),
+      playlist_id: int('Playlist that has page_id; without page_id, the image is added to it as a further page'),
       ...dev,
     },
     required: ['file'],
-    description: `Show a PNG or JPEG of exactly ${width}x${height} on a display, in place of what it shows. The E1002 has six colours (black, white, red, yellow, blue, green): use flat colours, large text and strong contrast. In Sandbox Studio, copy the file here first with "studio mcp put <server> <file>" and pass the path it prints. To update an image shown before, pass its page_id and playlist_id, so no new ones pile up. The image is stored in Seeed's cloud, at a URL that may be readable without a login.`,
+    description: `Show a PNG or JPEG of exactly ${width}x${height} on a display, in place of what it shows. The E1002 has six colours (black, white, red, yellow, blue, green): use flat colours, large text and strong contrast. In Sandbox Studio, copy the file here first with "studio mcp put <server> <file>" and pass the path it prints. To update an image shown before, pass its page_id and playlist_id, so no new ones pile up. To give a display several pages, show the first image, then the others with only its playlist_id; the display's buttons switch between them. The image is stored in Seeed's cloud, at a URL that may be readable without a login.`,
     run: showImage,
   },
   {
