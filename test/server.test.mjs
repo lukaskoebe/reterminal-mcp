@@ -40,7 +40,8 @@ before(async () => {
     const json = req.headers['content-type'] === 'application/json';
     const k = `${req.method} ${req.url}`;
     seen.push({ k, key: req.headers['api-key'], body: json ? JSON.parse(raw) : raw });
-    res.end(JSON.stringify(req.url.includes('999') ? { code: 9003, message: 'bad key' } : { code: 0, result: answers[k] ?? null }));
+    const answer = typeof answers[k] === 'function' ? answers[k]() : answers[k];
+    res.end(JSON.stringify(req.url.includes('999') ? { code: 9003, message: 'bad key' } : { code: 0, result: answer ?? null }));
   });
   await new Promise((ok) => api.listen(0, '127.0.0.1', ok));
   child = spawn(process.execPath, ['server.mjs'], {
@@ -87,7 +88,25 @@ test('show_image replaces a page without new ones', async () => {
   assert.equal(r.isError, undefined);
   const put = seen.find((s) => s.k.startsWith('PUT')).body;
   assert.deepEqual([put.id, put.type, put.dither, put.data], [22, 'img', 3, 'https://img.example/1.png']);
-  assert.deepEqual(seen.map((s) => s.k), ['GET /api/v2/user/device/list', 'POST /api/v1/oss/file/upload', 'PUT /api/v2/user/page', 'POST /api/v2/user/device/down_link']);
+  const pages = 'GET /api/v2/user/playlist/pages?playlist_id=11';
+  assert.deepEqual(seen.map((s) => s.k), ['GET /api/v2/user/device/list', 'POST /api/v1/oss/file/upload', 'PUT /api/v2/user/page',
+    pages, 'POST /api/v2/user/playlist/upsert_pages', pages, 'POST /api/v2/user/device/down_link']);
+});
+
+test('show_image adds a page to a playlist and keeps the others, also when upsert replaces the list', async () => {
+  // Two pages before; the API answers with the new one alone after the first upsert.
+  const url = 'GET /api/v2/user/playlist/pages?playlist_id=33';
+  const two = { pages: [{ id: 901, source_page_id: 1, sort: 0 }, { id: 902, source_page_id: 2, sort: 1 }] };
+  const lists = [two, { pages: [{ id: 903, source_page_id: 22, sort: 2 }] }];
+  answers[url] = () => lists.shift();
+  seen.length = 0;
+  const r = await call('show_image', { file: path.join(dir, 'a.png'), playlist_id: 33 });
+  assert.equal(r.isError, undefined, r.content[0].text);
+  assert.deepEqual([r.structuredContent.playlist_id, r.structuredContent.page_id], [33, 22]);
+  assert.ok(!seen.some((s) => s.k === 'POST /api/v2/user/playlist'));
+  const upserts = seen.filter((s) => s.k.endsWith('upsert_pages')).map((s) => s.body.pages);
+  assert.deepEqual(upserts, [[{ id: 22, sort: 2 }], [{ id: 1, sort: 0 }, { id: 2, sort: 1 }, { id: 22, sort: 2 }]]);
+  delete answers[url];
 });
 
 test('refuses other sizes and files that are no image, and uploads nothing', async () => {
