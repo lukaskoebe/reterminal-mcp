@@ -6,7 +6,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_IMAGE = 10 * 1024 * 1024;
 const TIMEOUT = 60_000;
@@ -125,7 +125,9 @@ async function attach(playlist_id, page_id) {
   await upsert(playlist_id, ids.map((id, sort) => ({ id, sort })));
 }
 
-async function showImage({ file, name, page_id, playlist_id, device_id }) {
+async function showImage({ file, name, page_id, playlist_id, replace_pages, device_id }) {
+  if (replace_pages && (playlist_id === undefined || page_id !== undefined))
+    throw new Error('replace_pages needs playlist_id and no page_id: the image becomes a new page.');
   if (page_id !== undefined && playlist_id === undefined)
     throw new Error('Give playlist_id with page_id, both from an earlier show_image.');
   const { data, info } = await readImage(file);
@@ -155,8 +157,10 @@ async function showImage({ file, name, page_id, playlist_id, device_id }) {
       done.page_id = pick(pg, 'ids.0', 'id', 'page_id');
       if (done.page_id === undefined) throw new Error('The API answered no page ID');
     }
-    // A playlist keeps its own snapshot of a page, so a changed page has to be attached again.
-    await attach(done.playlist_id, done.page_id);
+    // A playlist keeps its own snapshot of each page, taken when the page is first put in. So new
+    // content needs a new page, and a list of only that one takes the old snapshots out.
+    if (replace_pages) await upsert(done.playlist_id, [{ id: done.page_id, sort: 0 }]);
+    else await attach(done.playlist_id, done.page_id);
     await api('POST', '/api/v2/user/device/down_link', { mac_address: d.mac_address, type: 1, playlist_id: done.playlist_id });
   } catch (e) {
     throw new Error(`${e.message}. Done so far: ${JSON.stringify(done)}`);
@@ -224,10 +228,11 @@ const tools = [
       name: { type: 'string', description: 'Name of the page and playlist' },
       page_id: int('Page to replace, from an earlier show_image; needs playlist_id'),
       playlist_id: int('Playlist that has page_id; without page_id, the image is added to it as a further page'),
+      replace_pages: { type: 'boolean', description: 'With playlist_id and without page_id: the playlist then holds only this image. Use it to update a playlist a display is set to. The old pages stay in the account.' },
       ...dev,
     },
     required: ['file'],
-    description: `Show a PNG or JPEG of exactly ${width}x${height} on a display, in place of what it shows. The E1002 has six colours (black, white, red, yellow, blue, green): use flat colours, large text and strong contrast. In Sandbox Studio, copy the file here first with "studio mcp put <server> <file>" and pass the path it prints. To update an image shown before, pass its page_id and playlist_id, so no new ones pile up. To give a display several pages, show the first image, then the others with only its playlist_id; the display's buttons switch between them. The image is stored in Seeed's cloud, at a URL that may be readable without a login.`,
+    description: `Show a PNG or JPEG of exactly ${width}x${height} on a display, in place of what it shows. The E1002 has six colours (black, white, red, yellow, blue, green): use flat colours, large text and strong contrast. In Sandbox Studio, copy the file here first with "studio mcp put <server> <file>" and pass the path it prints. To update an image shown before, pass its page_id and playlist_id, so no new ones pile up; a playlist may keep showing the old content then, so to update what a playlist shows, pass playlist_id with replace_pages. To give a display several pages, show the first image, then the others with only its playlist_id; the display's buttons switch between them. The image is stored in Seeed's cloud, at a URL that may be readable without a login.`,
     run: showImage,
   },
   {
@@ -277,6 +282,7 @@ function check(tool, args) {
     if (!s) throw new Error(`Unknown argument: ${k}`);
     if (s.type === 'integer' && (!Number.isSafeInteger(v) || v < s.minimum || v > (s.maximum ?? Infinity)))
       throw new Error(`${k} must be a whole number from ${s.minimum}${s.maximum ? ` to ${s.maximum}` : ''}`);
+    if (s.type === 'boolean' && typeof v !== 'boolean') throw new Error(`${k} must be true or false`);
     if (s.type === 'string' && (typeof v !== 'string' || v.length < (s.minLength ?? 0))) throw new Error(`${k} must be a text`);
     if (s.type === 'object' && (typeof v !== 'object' || v === null || Array.isArray(v) || !Object.keys(v).length)) throw new Error(`${k} must be an object with values`);
   }
