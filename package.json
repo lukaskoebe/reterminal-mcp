@@ -1,6 +1,6 @@
 {
   "name": "reterminal-mcp",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "MCP server for Seeed reTerminal E series ePaper displays, through the SenseCraft HMI API.",
   "type": "module",
   "bin": { "reterminal-mcp": "server.mjs" },

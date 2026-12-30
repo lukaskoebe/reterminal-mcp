@@ -19,7 +19,9 @@ Tools: `list_devices`, `get_device_status`, `list_playlists`, `list_playlist_pag
 `delete_page`, `delete_playlist`.
 
 `show_image` makes a playlist with one page. With only `playlist_id` it adds a further page to that
-playlist; with `page_id` and `playlist_id` it replaces a page.
+playlist; with `page_id` and `playlist_id` it replaces a page. A playlist keeps its own copy of a
+page and may go on showing the old one: with `playlist_id` and `replace_pages: true` the playlist
+holds only the new image.
 
     docker run -i --rm -e HMI_API_KEY ghcr.io/lukaskoebe/reterminal-mcp:latest
 

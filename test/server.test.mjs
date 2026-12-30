@@ -92,6 +92,15 @@ test('show_image replaces a page without new ones', async () => {
     pages, 'POST /api/v2/user/playlist/upsert_pages', 'POST /api/v2/user/device/down_link']);
 });
 
+test('show_image with replace_pages leaves only the new page in the playlist', async () => {
+  seen.length = 0;
+  const r = await call('show_image', { file: path.join(dir, 'a.png'), playlist_id: 33, replace_pages: true });
+  assert.equal(r.isError, undefined, r.content[0].text);
+  const upserts = seen.filter((s) => s.k.endsWith('upsert_pages')).map((s) => s.body.pages);
+  assert.deepEqual(upserts, [[{ id: 22, sort: 0 }]]);
+  assert.match((await call('show_image', { file: path.join(dir, 'a.png'), replace_pages: true })).content[0].text, /needs playlist_id/);
+});
+
 test('show_image adds a page to a playlist and sends the whole list from sort 0', async () => {
   const url = 'GET /api/v2/user/playlist/pages?playlist_id=33';
   answers[url] = { pages: [{ id: 902, source_page_id: 2, sort: 4 }, { id: 901, source_page_id: 1, sort: 3 }] };
