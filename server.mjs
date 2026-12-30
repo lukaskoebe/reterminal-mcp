@@ -6,7 +6,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_IMAGE = 10 * 1024 * 1024;
 const TIMEOUT = 60_000;
@@ -117,17 +117,12 @@ async function playlistPages(playlist_id) {
 
 const upsert = (playlist_id, pages) => api('POST', '/api/v2/user/playlist/upsert_pages', { playlist_id, pages });
 
-// attach puts one page into a playlist, or takes its snapshot anew, and keeps the others. Whether
-// upsert_pages adds to the list or replaces it isn't documented: if others are gone afterwards, the
-// whole list is sent again.
+// attach puts one page into a playlist, or takes its snapshot anew, and keeps the others.
+// upsert_pages takes the whole list: it refuses one whose first page doesn't have sort 0.
 async function attach(playlist_id, page_id) {
-  const before = await playlistPages(playlist_id);
-  const old = before.find((p) => String(p.id) === String(page_id));
-  const page = { id: page_id, sort: old?.sort ?? Math.max(-1, ...before.map((p) => p.sort)) + 1 };
-  const others = before.filter((p) => p !== old);
-  await upsert(playlist_id, [page]);
-  const after = new Set((await playlistPages(playlist_id)).map((p) => String(p.id)));
-  if (others.some((p) => !after.has(String(p.id)))) await upsert(playlist_id, [...others, page].sort((a, b) => a.sort - b.sort));
+  const ids = (await playlistPages(playlist_id)).sort((a, b) => a.sort - b.sort).map((p) => p.id);
+  if (!ids.some((id) => String(id) === String(page_id))) ids.push(page_id);
+  await upsert(playlist_id, ids.map((id, sort) => ({ id, sort })));
 }
 
 async function showImage({ file, name, page_id, playlist_id, device_id }) {
